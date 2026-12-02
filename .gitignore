@@ -8,3 +8,4 @@ data/cache/
 *.parquet
 models/
 .streamlit/secrets.toml
+data/lake/

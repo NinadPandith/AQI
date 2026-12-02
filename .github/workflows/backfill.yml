@@ -1,0 +1,37 @@
+name: Backfill history
+
+on:
+  workflow_dispatch:
+    inputs:
+      since:
+        description: "Start date (YYYY-MM-DD)"
+        default: "2025-02-01"
+      upload:
+        description: "Upload Parquet to Hugging Face (needs HF_TOKEN secret)"
+        type: boolean
+        default: true
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      OPENAQ_API_KEY: ${{ secrets.OPENAQ_API_KEY }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      HF_REPO_ID: ${{ vars.HF_REPO_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --no-default-groups
+      - name: Backfill
+        run: |
+          args="--since ${{ inputs.since }} --workers 48"
+          if [ "${{ inputs.upload }}" = "true" ] && [ -n "$HF_TOKEN" ]; then args="$args --upload"; fi
+          uv run python jobs/backfill.py $args
+      - name: Keep the Parquet as a run artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lake
+          path: data/lake
+          retention-days: 14

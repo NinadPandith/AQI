@@ -34,6 +34,9 @@ def _records(df: pd.DataFrame) -> list[dict]:
     return clean.to_dict(orient="records")
 
 
+MAX_PARAMS = 60_000  # Postgres allows at most 65,535 bind parameters per statement
+
+
 def upsert(df: pd.DataFrame, name: str, keys: Sequence[str], chunk: int = 5000) -> int:
     """INSERT ... ON CONFLICT (keys) DO UPDATE for every row. Returns rows sent."""
     if df.empty:
@@ -41,6 +44,7 @@ def upsert(df: pd.DataFrame, name: str, keys: Sequence[str], chunk: int = 5000) 
     tbl = table(name)
     cols = [c for c in df.columns if c in tbl.c]
     rows = _records(df[cols])
+    chunk = max(1, min(chunk, MAX_PARAMS // len(cols)))
     with engine().begin() as conn:
         for i in range(0, len(rows), chunk):
             stmt = insert(tbl).values(rows[i : i + chunk])

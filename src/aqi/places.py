@@ -46,6 +46,14 @@ def cities_frame(stations: pd.DataFrame) -> pd.DataFrame:
     return cities.drop(columns=["city_key"])
 
 
+def with_slugs(stations: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(stations with their city slug, cities) without touching the database."""
+    cities = cities_frame(stations)
+    keyed = cities.assign(city_key=cities["name"].map(slugify))
+    st = _keyed(stations).merge(keyed[["city_key", "state", "slug"]], on=["city_key", "state"])
+    return st, cities
+
+
 def sync(stations: pd.DataFrame, source: str) -> pd.DataFrame:
     """Upsert cities and stations. Returns stations with their city_id."""
     cities = cities_frame(stations)
