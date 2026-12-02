@@ -16,10 +16,6 @@ class Settings(BaseSettings):
     datagov_api_key: SecretStr | None = None
     openaq_api_key: SecretStr | None = None
     firms_map_key: SecretStr | None = None
-    hf_token: SecretStr | None = None
-
-    # Settings
-    hf_repo_id: str = "your-username/india-aqi"
 
     # Tunables
     min_forecast_days: int = 90

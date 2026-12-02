@@ -1,7 +1,7 @@
 """One-off backfill: city-hour history from the OpenAQ archive + Open-Meteo weather.
 
     uv run python jobs/backfill.py --since 2025-02-01 [--until 2026-12-01]
-                                   [--stations 10] [--workers 32] [--no-db] [--upload]
+                                   [--stations 10] [--workers 32] [--no-db] [--publish]
 
 Steps:
 1. Station list from OpenAQ -> city slugs (no database needed).
@@ -11,7 +11,8 @@ Steps:
 4. Weather history per city from Open-Meteo (archive + recent days).
 5. Write Parquet to data/lake (city_hourly by month, city_daily by year).
 6. With a database: sync cities, load the last 90 days of hours and all days,
-   and update each city's data coverage. With --upload: push the lake to Hugging Face.
+   and update each city's data coverage. With --publish: upload the lake to the
+   repo's `data` GitHub release.
 """
 
 from __future__ import annotations
@@ -184,7 +185,7 @@ def main() -> None:
     p.add_argument("--stations", type=int, help="only the first N stations (testing)")
     p.add_argument("--workers", type=int, default=32)
     p.add_argument("--no-db", action="store_true", help="write Parquet only")
-    p.add_argument("--upload", action="store_true", help="push the lake to Hugging Face")
+    p.add_argument("--publish", action="store_true", help="upload the lake to the GitHub release")
     a = p.parse_args()
     start, end = date.fromisoformat(a.since), date.fromisoformat(a.until)
 
@@ -225,8 +226,8 @@ def main() -> None:
 
     if not a.no_db:
         load_db(hourly, days, stations)
-    if a.upload:
-        log(f"uploaded: {lake.upload(message=f'Backfill {start} to {end}')}")
+    if a.publish:
+        log(f"published {lake.publish()} files to the '{lake.RELEASE_TAG}' release")
     log("done")
 
 

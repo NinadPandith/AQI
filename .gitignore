@@ -9,3 +9,5 @@ data/cache/
 models/
 .streamlit/secrets.toml
 data/lake/
+data/_release_upload/
+data/_release_download/

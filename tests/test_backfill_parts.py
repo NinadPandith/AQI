@@ -76,3 +76,28 @@ def test_lake_merge_replaces_same_keys(tmp_path):
     out = lake.read_city_hourly(root=tmp_path)
     assert len(out) == 24
     assert (out.sort_values("ts")["aqi"].head(5) == 300).all()
+
+
+@pytest.mark.parametrize(
+    ("rel", "asset"),
+    [
+        ("city_hourly/year=2026/month=11/part-0.parquet", "city_hourly.2026-11.parquet"),
+        ("city_daily/year=2025/part-0.parquet", "city_daily.2025.parquet"),
+    ],
+)
+def test_release_asset_names_round_trip(tmp_path, rel, asset):
+    assert lake.asset_name(tmp_path / rel, root=tmp_path) == asset
+    assert lake.lake_path(asset, root=tmp_path) == tmp_path / rel
+
+
+def test_publish_finds_every_lake_file(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        lake, "_gh", lambda *a, **k: calls.append(a) or type("R", (), {"returncode": 0})()
+    )
+    lake.write_city_hourly(_hourly(24), root=tmp_path)
+    lake.write_city_daily(daily.city_daily(_hourly(24)), root=tmp_path)
+    assert lake.publish(root=tmp_path) == 2  # Nov 2026 hourly, 2026 daily
+    uploaded = [a for c in calls if c[:2] == ("release", "upload") for a in c[3:]]
+    names = sorted(Path(u).name for u in uploaded if u.endswith(".parquet"))
+    assert names == ["city_daily.2026.parquet", "city_hourly.2026-11.parquet"]
