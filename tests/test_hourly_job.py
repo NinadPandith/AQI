@@ -30,3 +30,26 @@ def test_weather_split_into_observed_and_forecast(monkeypatch):
     assert err is None
     assert len(observed) == 2 and len(future) == 2
     assert {"issued_at", "target_ts"} <= set(future.columns)
+
+
+def test_backfill_weather_stops_after_three_refusals(monkeypatch, tmp_path):
+    import backfill
+
+    calls = []
+
+    def refuse(*a, **k):
+        calls.append(1)
+        raise httpx.ConnectTimeout("refused")
+
+    monkeypatch.setattr(backfill, "WEATHER_CACHE", tmp_path)
+    monkeypatch.setattr(backfill.openmeteo, "weather_history", refuse)
+    monkeypatch.setattr(backfill.openmeteo, "weather", refuse)
+    monkeypatch.setattr(backfill.time, "sleep", lambda s: None)
+    cities = pd.DataFrame(
+        {"slug": [f"c{i}" for i in range(6)], "lat": [20.0] * 6, "lon": [78.0] * 6}
+    )
+    from datetime import date
+
+    w = backfill.weather_for(cities, date(2025, 2, 1), date(2026, 11, 1))
+    assert len(calls) == 3 + 1  # 3 history refusals, then 1 try for recent days
+    assert w.empty

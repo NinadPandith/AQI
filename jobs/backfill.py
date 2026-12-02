@@ -120,20 +120,58 @@ def city_series(slug: str, station_ids: list[str]) -> pd.DataFrame:
 # ---------- 4. weather ----------
 
 
+WEATHER_CACHE = Path("data/cache/weather")
+
+
 def weather_for(cities: pd.DataFrame, start: date, end: date) -> pd.DataFrame:
-    objs = [openmeteo.City(i, r.lat, r.lon) for i, r in enumerate(cities.itertuples())]
-    slug_of = dict(enumerate(cities["slug"]))
+    """Weather history per city, cached per city so reruns only fetch what's missing.
+
+    Open-Meteo's free tier limits calls per IP per day, and long date ranges count
+    as many calls. So cities are fetched one at a time with a pause, and after 3
+    refusals in a row the job stops asking and carries on with what it has.
+    """
     arch_end = min(end, date.today() - timedelta(days=WEATHER_LAG_DAYS))
-    frames = []
-    if start <= arch_end:
-        for i in range(0, len(objs), 5):  # long ranges: small batches
-            chunk = objs[i : i + 5]
-            _, w = openmeteo.weather_history(chunk, start.isoformat(), arch_end.isoformat())
-            frames.append(w)
-    _, recent = openmeteo.weather(objs, past_days=WEATHER_LAG_DAYS + 2, forecast_days=1)
-    frames.append(recent)
+    WEATHER_CACHE.mkdir(parents=True, exist_ok=True)
+    frames, fetched, refused = [], 0, 0
+    for r in cities.itertuples():
+        path = WEATHER_CACHE / f"{r.slug}.parquet"
+        if path.exists():
+            cached = pd.read_parquet(path)
+            if len(cached) and cached["ts"].min() <= pd.Timestamp(start, tz="UTC") + pd.Timedelta(
+                hours=6
+            ):
+                frames.append(cached)
+                continue
+        if refused >= 3 or start > arch_end:
+            continue
+        try:
+            _, w = openmeteo.weather_history(
+                [openmeteo.City(0, r.lat, r.lon)], start.isoformat(), arch_end.isoformat()
+            )
+        except Exception as exc:
+            refused += 1
+            log(f"  weather refused for {r.slug} ({refused} in a row): {type(exc).__name__}")
+            time.sleep(20)
+            continue
+        refused = 0
+        w = w.drop(columns=["city_id"]).assign(slug=r.slug)
+        w.to_parquet(path, index=False)
+        frames.append(w)
+        fetched += 1
+        time.sleep(1.5)
+    have = sum(1 for _ in WEATHER_CACHE.glob("*.parquet"))
+    log(f"  weather history: {fetched} fetched now, {have}/{len(cities)} cities cached")
+
+    try:  # the last few days, which the archive doesn't have yet
+        objs = [openmeteo.City(i, r.lat, r.lon) for i, r in enumerate(cities.itertuples())]
+        _, recent = openmeteo.weather(objs, past_days=WEATHER_LAG_DAYS + 2, forecast_days=1)
+        recent["slug"] = recent.pop("city_id").map(dict(enumerate(cities["slug"])))
+        frames.append(recent)
+    except Exception as exc:
+        log(f"  recent weather skipped: {type(exc).__name__}")
+    if not frames:
+        return pd.DataFrame(columns=["slug", "ts", *pipeline.WEATHER_COLS])
     w = pd.concat(frames, ignore_index=True)
-    w["slug"] = w.pop("city_id").map(slug_of)
     return w.drop_duplicates(["slug", "ts"], keep="first")
 
 
