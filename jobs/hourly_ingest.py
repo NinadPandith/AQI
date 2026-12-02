@@ -103,7 +103,10 @@ def run(limit: int | None = None) -> dict:
             )
             frames.append(openaq.readings_frame(st, latest))
 
-    readings = pd.concat([f for f in frames if len(f)], ignore_index=True)
+    frames = [f for f in frames if len(f)]
+    if not frames:
+        raise RuntimeError("no readings from any station")
+    readings = pd.concat(frames, ignore_index=True)
     readings = readings[readings["ts"] >= pd.Timestamp(now - timedelta(hours=24))]
     with db.engine().begin() as conn:
         conn.execute(
@@ -119,11 +122,9 @@ def run(limit: int | None = None) -> dict:
     cities = places.city_list()
     if limit:
         cities = cities[cities["city_id"].isin(linked["city_id"])]
-    city_objs = [openmeteo.City(r.city_id, r.lat, r.lon) for r in cities.itertuples()]
-    _, weather = openmeteo.weather(city_objs, past_days=2, forecast_days=3)
-    observed = weather[weather["ts"] <= pd.Timestamp(now)]
-    future = weather[weather["ts"] > pd.Timestamp(now)].assign(issued_at=pd.Timestamp(now))
-    future = future.rename(columns={"ts": "target_ts"})
+    observed, future, weather_error = fetch_weather(cities, now)
+    if weather_error:
+        errors.append(weather_error)
 
     write_from = pd.Timestamp(now - timedelta(hours=settings().refetch_hours))
     history = load_history(now - timedelta(hours=pipeline.HISTORY_HOURS + 6))
@@ -138,6 +139,21 @@ def run(limit: int | None = None) -> dict:
         "error": "; ".join(errors[:5]) or None,
         "stations_failed": len(errors),
     }
+
+
+def fetch_weather(
+    cities: pd.DataFrame, now: datetime
+) -> tuple[pd.DataFrame, pd.DataFrame, str | None]:
+    """Observed and forecast weather. A weather outage never loses the pollution data:
+    on failure both frames are empty and the error is returned for the job log."""
+    city_objs = [openmeteo.City(r.city_id, r.lat, r.lon) for r in cities.itertuples()]
+    try:
+        _, weather = openmeteo.weather(city_objs, past_days=2, forecast_days=3)
+    except Exception as exc:
+        return pd.DataFrame(), pd.DataFrame(), f"weather: {exc!r}"
+    observed = weather[weather["ts"] <= pd.Timestamp(now)]
+    future = weather[weather["ts"] > pd.Timestamp(now)].assign(issued_at=pd.Timestamp(now))
+    return observed, future.rename(columns={"ts": "target_ts"}), None
 
 
 def main() -> None:

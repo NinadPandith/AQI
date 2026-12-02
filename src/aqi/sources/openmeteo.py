@@ -13,12 +13,11 @@ import httpx
 import pandas as pd
 from tenacity import retry, stop_after_attempt, wait_exponential
 
-from aqi.config import settings
-
 WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 AIR_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
-BATCH = 50
+BATCH = 25  # smaller requests answer faster and time out less
+TIMEOUT = httpx.Timeout(90.0, connect=30.0)
 
 # Open-Meteo variable -> our column
 WEATHER_VARS = {
@@ -47,7 +46,7 @@ class City:
     lon: float
 
 
-@retry(stop=stop_after_attempt(4), wait=wait_exponential(multiplier=2, max=30), reraise=True)
+@retry(stop=stop_after_attempt(5), wait=wait_exponential(multiplier=3, max=60), reraise=True)
 def _get(client: httpx.Client, url: str, params: dict) -> list[dict]:
     resp = client.get(url, params=params)
     resp.raise_for_status()
@@ -75,7 +74,7 @@ def _fetch(
     url: str, cities: Sequence[City], mapping: dict[str, str], extra: dict
 ) -> tuple[list[dict], pd.DataFrame]:
     raw, frames = [], []
-    with httpx.Client(timeout=settings().http_timeout_s) as client:
+    with httpx.Client(timeout=TIMEOUT) as client:
         for i in range(0, len(cities), BATCH):
             chunk = cities[i : i + BATCH]
             params = {
