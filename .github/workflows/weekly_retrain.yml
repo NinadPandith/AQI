@@ -1,0 +1,27 @@
+name: Weekly retrain
+
+on:
+  schedule:
+    - cron: "41 20 * * 6"   # Saturday 20:41 UTC = Sunday 02:11 IST
+  workflow_dispatch:
+
+permissions:
+  contents: write   # to upload the model to the `models` release
+
+concurrency:
+  group: weekly-retrain
+  cancel-in-progress: false
+
+jobs:
+  retrain:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --no-default-groups --group ml
+      - run: uv run python jobs/weekly_retrain.py

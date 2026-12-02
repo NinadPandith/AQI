@@ -5,8 +5,10 @@ from __future__ import annotations
 import re
 
 import pandas as pd
+from sqlalchemy import text
 
 from aqi import db
+from aqi.config import settings
 
 UNKNOWN_STATE = "Unknown"
 
@@ -72,3 +74,29 @@ def sync(stations: pd.DataFrame, source: str) -> pd.DataFrame:
 def city_list() -> pd.DataFrame:
     with db.engine().connect() as conn:
         return pd.read_sql("SELECT city_id, slug, name, lat, lon FROM aq.dim_city", conn)
+
+
+def refresh_coverage() -> None:
+    """Recompute each city's valid days, 90-day coverage and forecast eligibility."""
+    with db.engine().begin() as conn:
+        conn.execute(
+            text(
+                """
+                UPDATE aq.dim_city c SET
+                  valid_days = s.valid_days,
+                  coverage_score = s.coverage,
+                  has_forecast = s.valid_days >= :min_days,
+                  updated_at = now()
+                FROM (
+                  SELECT city_id,
+                         count(*) FILTER (WHERE valid_hours >= 16) AS valid_days,
+                         avg(valid_hours) FILTER (WHERE day > current_date - 90) / 24.0
+                           AS coverage
+                  FROM aq.fct_city_daily
+                  GROUP BY city_id
+                ) s
+                WHERE s.city_id = c.city_id
+                """
+            ),
+            {"min_days": settings().min_forecast_days},
+        )

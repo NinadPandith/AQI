@@ -25,7 +25,6 @@ from pathlib import Path
 
 import httpx
 import pandas as pd
-from sqlalchemy import text
 
 from aqi import aqi_calc, clean, daily, db, lake, pipeline, places
 from aqi.config import settings
@@ -189,28 +188,7 @@ def load_db(hourly: pd.DataFrame, days: pd.DataFrame, stations: pd.DataFrame) ->
     d = days.merge(ids, on="slug").drop(columns=["slug"])
     n = db.upsert(d, "fct_city_daily", ["city_id", "day"])
     log(f"loaded {n} city-days")
-    with db.engine().begin() as conn:
-        conn.execute(
-            text(
-                """
-                UPDATE aq.dim_city c SET
-                  valid_days = s.valid_days,
-                  coverage_score = s.coverage,
-                  has_forecast = s.valid_days >= :min_days,
-                  updated_at = now()
-                FROM (
-                  SELECT city_id,
-                         count(*) FILTER (WHERE valid_hours >= 16) AS valid_days,
-                         avg(valid_hours) FILTER (WHERE day > current_date - 90) / 24.0
-                           AS coverage
-                  FROM aq.fct_city_daily
-                  GROUP BY city_id
-                ) s
-                WHERE s.city_id = c.city_id
-                """
-            ),
-            {"min_days": settings().min_forecast_days},
-        )
+    places.refresh_coverage()
 
 
 # ---------- main ----------

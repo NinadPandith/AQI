@@ -86,55 +86,55 @@ def _gh(*args: str, check: bool = True) -> subprocess.CompletedProcess:
     return subprocess.run(["gh", *args], check=check, capture_output=True, text=True)
 
 
+def upload(tag: str, paths: list[Path], title: str, notes: str) -> int:
+    """Upload files as assets of release `tag` (created if missing), replacing same names."""
+    if not paths:
+        return 0
+    if _gh("release", "view", tag, check=False).returncode != 0:
+        _gh("release", "create", tag, "--title", title, "--notes", notes, "--latest=false")
+    names = [str(p) for p in paths]
+    for i in range(0, len(names), 50):
+        _gh("release", "upload", tag, *names[i : i + 50], "--clobber")
+    return len(names)
+
+
+def download(tag: str, pattern: str, dest: Path) -> list[Path]:
+    """Download release assets matching `pattern` into `dest`. [] if there's no release."""
+    dest.mkdir(parents=True, exist_ok=True)
+    res = _gh(
+        "release", "download", tag, "--pattern", pattern, "--dir", str(dest), "--clobber",
+        check=False,
+    )  # fmt: skip
+    if res.returncode != 0:
+        return []
+    return sorted(dest.glob(pattern))
+
+
 def publish(root: Path = LOCAL, files: list[Path] | None = None) -> int:
     """Upload lake files to the `data` release (created if missing). Returns files sent."""
     files = files or sorted(root.glob("*/year=*/**/part-0.parquet"))
     if not files:
         return 0
-    if _gh("release", "view", RELEASE_TAG, check=False).returncode != 0:
-        _gh(
-            "release",
-            "create",
-            RELEASE_TAG,
-            "--title",
-            "Data: city air quality history",
-            "--notes",
-            "Hourly and daily city AQI history as Parquet. Updated by the jobs.",
-            "--latest=false",
-        )
     staging = root.parent / "_release_upload"
     staging.mkdir(parents=True, exist_ok=True)
     named = []
     for f in files:
         target = staging / asset_name(f, root)
         target.write_bytes(f.read_bytes())
-        named.append(str(target))
-    for i in range(0, len(named), 50):
-        _gh("release", "upload", RELEASE_TAG, *named[i : i + 50], "--clobber")
-    for n in named:
-        Path(n).unlink()
-    return len(named)
+        named.append(target)
+    n = upload(
+        RELEASE_TAG, named, "Data: city air quality history",
+        "Hourly and daily city AQI history as Parquet. Updated by the jobs.",
+    )  # fmt: skip
+    for p in named:
+        p.unlink()
+    return n
 
 
 def fetch(root: Path = LOCAL, pattern: str = "*.parquet") -> int:
     """Download the release's lake files into the local folder. Returns files fetched."""
-    staging = root.parent / "_release_download"
-    staging.mkdir(parents=True, exist_ok=True)
-    res = _gh(
-        "release",
-        "download",
-        RELEASE_TAG,
-        "--pattern",
-        pattern,
-        "--dir",
-        str(staging),
-        "--clobber",
-        check=False,
-    )
-    if res.returncode != 0:
-        return 0  # no release yet
     n = 0
-    for f in staging.glob("*.parquet"):
+    for f in download(RELEASE_TAG, pattern, root.parent / "_release_download"):
         dest = lake_path(f.name, root)
         dest.parent.mkdir(parents=True, exist_ok=True)
         f.replace(dest)
