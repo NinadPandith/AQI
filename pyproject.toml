@@ -1,0 +1,51 @@
+[project]
+name = "aqi"
+version = "0.1.0"
+description = "Live all-India air quality: hourly AQI, 24-48h forecasts and health advice"
+requires-python = ">=3.12"
+dependencies = [
+    "duckdb>=2.0.1",
+    "httpx>=0.29.0",
+    "huggingface-hub>=2.5.0",
+    "pandas>=3.1.2",
+    "pandera>=0.36.0",
+    "psycopg[binary]>=3.3.9",
+    "pyarrow>=26.0.1",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
+    "sqlalchemy>=2.1.9",
+    "tenacity>=9.2.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+app = [
+    "plotly>=7.2.0",
+    "pydeck>=0.9.3",
+    "streamlit>=1.68.0",
+]
+dev = [
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+ml = [
+    "lightgbm>=4.7.0",
+    "scikit-learn>=1.9.1",
+]
+
+[tool.uv]
+default-groups = ["dev", "ml", "app"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
