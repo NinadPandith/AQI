@@ -5,7 +5,7 @@ station, 24–48 hour forecasts, and plain-language health advice.
 
 > Status: **in progress.** Phase 1 (setup, schema) and Phase 2 (hourly
 > ingestion from OpenAQ + Open-Meteo) are built and tested against live data.
-> Next: Clean + AQI wiring checks, historical backfill, forecasting, dashboard.
+> Status: hourly pipeline, history backfill, forecast model and dashboard are built.
 
 ## How it works
 
