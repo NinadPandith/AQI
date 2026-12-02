@@ -1,0 +1,24 @@
+name: Hourly ingest
+
+on:
+  schedule:
+    - cron: "10 * * * *"   # every hour at :10 UTC (:40 IST)
+  workflow_dispatch:
+
+concurrency:
+  group: hourly-ingest
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      OPENAQ_API_KEY: ${{ secrets.OPENAQ_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --no-default-groups
+      - run: uv run python jobs/hourly_ingest.py

@@ -1,71 +1,25 @@
-"""Build dim_station and dim_city from the live CPCB station list.
+"""Build dim_city and dim_station from the OpenAQ station list.
 
-Run once on Day 1, then again whenever stations are added:
+The hourly job also does this on every run, so new stations appear on their own.
+Run once on Day 1 to check the city list before the first ingestion:
 
     uv run python jobs/seed_cities.py
 """
 
 from __future__ import annotations
 
-import pandas as pd
+from datetime import UTC, datetime, timedelta
 
-from aqi import db
-from aqi.sources import cpcb
-
-
-def stations_frame(readings: list[cpcb.Reading]) -> pd.DataFrame:
-    rows = {
-        cpcb.station_id(r.state, r.city, r.station): {
-            "state": r.state,
-            "city": r.city,
-            "station": r.station,
-            "lat": r.lat,
-            "lon": r.lon,
-        }
-        for r in readings
-    }
-    df = pd.DataFrame.from_dict(rows, orient="index").rename_axis("station_id").reset_index()
-    return df
-
-
-def cities_frame(stations: pd.DataFrame) -> pd.DataFrame:
-    """One row per city; centre = mean of its stations' coordinates."""
-    cities = (
-        stations.dropna(subset=["lat", "lon"])
-        .groupby(["state", "city"], as_index=False)
-        .agg(lat=("lat", "mean"), lon=("lon", "mean"), station_count=("station_id", "nunique"))
-        .rename(columns={"city": "name"})
-    )
-    # Two states can share a city name: add the state to the slug only when needed.
-    dup = cities["name"].duplicated(keep=False)
-    cities["slug"] = [
-        cpcb.slugify(f"{n} {s}" if d else n)
-        for n, s, d in zip(cities["name"], cities["state"], dup, strict=True)
-    ]
-    return cities
-
-
-def seed(readings: list[cpcb.Reading]) -> tuple[int, int]:
-    """Upsert cities, then stations linked to their city_id."""
-    stations = stations_frame(readings)
-    cities = cities_frame(stations)
-    db.upsert(cities, "dim_city", keys=["slug"])
-    with db.engine().connect() as conn:
-        ids = pd.read_sql("SELECT city_id, name AS city, state FROM aq.dim_city", conn)
-    linked = stations.merge(ids, on=["city", "state"], how="inner")
-    linked = linked.rename(columns={"station": "name"}).assign(source="cpcb", is_active=True)
-    db.upsert(
-        linked[["station_id", "city_id", "name", "lat", "lon", "source", "is_active"]],
-        "dim_station",
-        keys=["station_id"],
-    )
-    return len(cities), len(linked)
+from aqi import places
+from aqi.sources import openaq
 
 
 def main() -> None:
-    pages = list(cpcb.fetch_pages())
-    n_cities, n_stations = seed(cpcb.readings(pages))
-    print(f"{n_cities} cities, {n_stations} stations")
+    since = (datetime.now(UTC) - timedelta(days=3)).isoformat()
+    with openaq.Client() as client:
+        stations = openaq.stations_frame(list(client.locations()), active_since=since)
+    linked = places.sync(stations, source="openaq")
+    print(f"{linked['city_id'].nunique()} cities, {len(linked)} stations")
 
 
 if __name__ == "__main__":
