@@ -1,0 +1,9 @@
+# Streamlit Community Cloud installs these (it reads requirements.txt next to the entry file).
+# The app also imports src/aqi (added to sys.path in main.py), which needs pandas only.
+streamlit==1.68.0
+plotly==7.2.0
+pydeck==0.9.3
+pandas==3.1.2
+numpy==2.5.5
+sqlalchemy==2.1.9
+psycopg[binary]==3.3.9

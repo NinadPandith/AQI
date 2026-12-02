@@ -1,0 +1,49 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; }
+  button {
+    font: 500 14px/1.2 "Source Sans Pro", system-ui, sans-serif;
+    width: 100%; padding: 8px 12px; border-radius: 8px; cursor: pointer;
+    border: 1px solid rgba(49, 51, 63, 0.25); background: #fff; color: #31333f;
+  }
+  button:hover { border-color: #0e7c7b; color: #0e7c7b; }
+  button:disabled { opacity: 0.6; cursor: wait; }
+  @media (prefers-color-scheme: dark) {
+    button { background: #262730; color: #fafafa; border-color: rgba(250, 250, 250, 0.25); }
+  }
+</style>
+</head>
+<body>
+<button id="b" type="button">Use my location</button>
+<script>
+  // Minimal Streamlit component protocol (no JS library needed).
+  function send(type, data) {
+    window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data), "*");
+  }
+  function setValue(v) { send("streamlit:setComponentValue", { value: v, dataType: "json" }); }
+  const b = document.getElementById("b");
+  window.addEventListener("message", function (e) {
+    if (e.data && e.data.type === "streamlit:render" && e.data.args && e.data.args.label) {
+      b.textContent = e.data.args.label;
+    }
+  });
+  b.addEventListener("click", function () {
+    if (!navigator.geolocation) { setValue({ error: "unsupported", t: Date.now() }); return; }
+    b.disabled = true;
+    navigator.geolocation.getCurrentPosition(
+      function (p) {
+        b.disabled = false;
+        setValue({ lat: p.coords.latitude, lon: p.coords.longitude, t: Date.now() });
+      },
+      function (err) { b.disabled = false; setValue({ error: err.code === 1 ? "denied" : "failed", t: Date.now() }); },
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 }
+    );
+  });
+  send("streamlit:componentReady", { apiVersion: 1 });
+  send("streamlit:setFrameHeight", { height: 42 });
+</script>
+</body>
+</html>
